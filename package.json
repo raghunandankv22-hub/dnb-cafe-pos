@@ -1,0 +1,24 @@
+{
+  "name": "billpulse-pos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev:server": "node --watch server/index.js",
+    "dev:client": "npm --prefix client run dev",
+    "build:client": "npm --prefix client run build",
+    "start": "node server/index.js",
+    "test": "node --test server/tests/*.test.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.2.0",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "pg": "^8.23.1",
+    "serverless-http": "^4.0.0",
+    "ws": "^8.18.0"
+  }
+}
