@@ -10,6 +10,15 @@ export interface AddonOption {
   price: number;
 }
 
+export interface CatalogAddon {
+  id: number;
+  name: string;
+  price: number;
+  ingredient_name: string;
+  deduct_qty: number;
+  is_active: number;
+}
+
 export interface MenuItem {
   id: number;
   name: string;
@@ -120,6 +129,10 @@ export interface PosSettings {
   merchant_tagline?: string;
   google_review_url?: string;
   opening_float?: string;
+  loyalty_target_visits?: string;
+  loyalty_reward_amount?: string;
+  loyalty_message_template?: string;
+  loyalty_unlocked_template?: string;
 }
 
 export interface ReconcileRow {

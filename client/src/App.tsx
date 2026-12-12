@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Receipt, Package, BarChart3, Wifi, WifiOff, LogOut, MessageCircle, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import type { Ingredient, MenuItem, Order, PosSettings } from './types';
+import type { CatalogAddon, Ingredient, MenuItem, Order, PosSettings } from './types';
 import { PosBilling } from './components/PosBilling';
 import { InventoryPanel } from './components/InventoryPanel';
 import { ReportsReconcile } from './components/ReportsReconcile';
@@ -30,6 +30,7 @@ export default function App() {
   });
   const [orders, setOrders] = useState<Order[]>([]);
   const [lowStock, setLowStock] = useState<Ingredient[]>([]);
+  const [addons, setAddons] = useState<CatalogAddon[]>([]);
   const [refreshTick, setRefreshTick] = useState(0);
   const [settings, setSettings] = useState<PosSettings>(() => {
     try {
@@ -77,11 +78,12 @@ export default function App() {
   const loadAll = useCallback(async () => {
     if (!user) return;
     const isNetlify = window.location.hostname.endsWith('.netlify.app');
-    const [mRes, oRes, sRes, lowRes, waRes] = await Promise.all([
+    const [mRes, oRes, sRes, lowRes, addRes, waRes] = await Promise.all([
       authFetch('/api/menu'),
       authFetch('/api/orders'),
       authFetch('/api/settings'),
       authFetch('/api/inventory/low-stock'),
+      authFetch('/api/addons'),
       isNetlify ? Promise.resolve(null) : authFetch('/api/whatsapp/status'),
     ]);
     if (mRes.ok) {
@@ -95,6 +97,7 @@ export default function App() {
     }
     if (oRes.ok) setOrders(await oRes.json());
     if (lowRes.ok) setLowStock(await lowRes.json());
+    if (addRes.ok) setAddons(await addRes.json());
     if (sRes.ok) {
       const sData = await sRes.json();
       setSettings(sData);
@@ -288,6 +291,7 @@ export default function App() {
             orders={orders}
             settings={settings}
             lowStock={lowStock}
+            addons={addons}
             waConnected={waStatus.status === 'CONNECTED'}
             onOpenWaLink={() => setShowWaModal(true)}
             onOrderCreated={loadAll}
@@ -296,7 +300,7 @@ export default function App() {
         {isManagerOrAdmin && (
           <>
             <div className={tab === 'INVENTORY' ? '' : 'hidden'}>
-              <InventoryPanel menu={menu} refreshTick={refreshTick} onMenuUpdated={loadAll} />
+              <InventoryPanel menu={menu} addons={addons} refreshTick={refreshTick} onMenuUpdated={loadAll} />
             </div>
             <div className={tab === 'REPORTS' ? '' : 'hidden'}>
               <ReportsReconcile orders={orders} settings={settings} onSettingsSaved={loadAll} />
