@@ -132,7 +132,7 @@ export async function createDatabase(
   // Fast path for existing cloud/local databases already on current schema & seed
   try {
     const ver = await db.get("SELECT value FROM settings WHERE key = 'menu_version'");
-    if (ver?.value === 'dnb_official_v2') {
+    if (ver?.value === 'dnb_official_v5') {
       return db;
     }
   } catch {
@@ -274,6 +274,15 @@ export async function createDatabase(
       is_active INTEGER NOT NULL DEFAULT 1,
       created_at ${tsDefault}
     );
+
+    CREATE TABLE IF NOT EXISTS addons (
+      id ${idCol},
+      name TEXT NOT NULL UNIQUE,
+      price ${numCol} NOT NULL,
+      ingredient_name TEXT DEFAULT '',
+      deduct_qty ${numCol} DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1
+    );
   `);
 
   if (!db.isPostgres) {
@@ -308,7 +317,7 @@ async function ensureColumn(db, table, column, definition) {
 
 async function seedIfEmpty(db) {
   const versionRow = await db.get("SELECT value FROM settings WHERE key = 'menu_version'");
-  if (!versionRow || versionRow.value !== 'dnb_official_v2') {
+  if (!versionRow || versionRow.value !== 'dnb_official_v5') {
     const hasOldItems = (
       await db.get(
         "SELECT COUNT(*) AS cnt FROM menu_items WHERE name IN ('Dirty Matcha', 'Chocolate Brownie', 'Espresso (Solo)', 'Masala Chai')"
@@ -330,15 +339,15 @@ async function seedIfEmpty(db) {
     const existingMenuCount = Number((await db.get('SELECT COUNT(*) AS cnt FROM menu_items')).cnt);
     if (existingMenuCount > 0) {
       const extraItems = [
-        ['Chocochip Cookie', 'Cookies & Savoury', 25, 5, 1, 'BAKERY', '[]', '[]'],
-        ['Choconut Cookie', 'Cookies & Savoury', 25, 5, 1, 'BAKERY', '[]', '[]'],
-        ['Oats & Raisins Cookie', 'Cookies & Savoury', 25, 5, 1, 'BAKERY', '[]', '[]'],
+        ['Chocochip Cookie', 'Indulgence', 25, 5, 1, 'BAKERY', '[]', '[]'],
+        ['Choconut Cookie', 'Indulgence', 25, 5, 1, 'BAKERY', '[]', '[]'],
+        ['Oats & Raisins Cookie', 'Indulgence', 25, 5, 1, 'BAKERY', '[]', '[]'],
         ['Water Bottle', 'd & b Classics', 10, 18, 1, 'BEVERAGE', '[]', '[]'],
         ['Choco Walnut Brownie', 'Indulgence', 135, 5, 1, 'BAKERY', '[]', '[]'],
         ['Choco Lava Cake', 'Indulgence', 110, 5, 1, 'BAKERY', '[]', '[]'],
         ['Choco Fudge Brownie', 'Indulgence', 110, 5, 1, 'BAKERY', '[]', '[]'],
         ['Double Chocolate Muffin', 'Indulgence', 145, 5, 1, 'BAKERY', '[]', '[]'],
-        ['Blueberry Muffin', 'Indulgence', 140, 5, 1, 'BAKERY', '[]', '[]'],
+        ['Blueberry Muffin', 'Indulgence', 135, 5, 1, 'BAKERY', '[]', '[]'],
         ['Blue-Pea', 'Infusions', 109, 5, 1, 'BEVERAGE', '[]', '[]'],
       ];
       for (const item of extraItems) {
@@ -350,6 +359,9 @@ async function seedIfEmpty(db) {
           );
         }
       }
+      // Move all Cookies & Savoury items into Indulgence and align Blueberry Muffin price to 135
+      await db.run("UPDATE menu_items SET category = 'Indulgence' WHERE category = 'Cookies & Savoury'");
+      await db.run("UPDATE menu_items SET price = 135 WHERE LOWER(TRIM(name)) = 'blueberry muffin'");
       await db.run(
         'INSERT INTO ingredients (name, unit, current_stock, min_stock, cost_per_unit) VALUES (?, ?, ?, ?, ?) ON CONFLICT(name) DO NOTHING',
         ['Tissues', 'pcs', 200, 40, 1]
@@ -378,8 +390,50 @@ async function seedIfEmpty(db) {
     }
 
     await db.run(
-      "INSERT INTO settings (key, value) VALUES ('menu_version', 'dnb_official_v2') ON CONFLICT(key) DO UPDATE SET value = 'dnb_official_v2'"
+      "INSERT INTO settings (key, value) VALUES ('menu_version', 'dnb_official_v5') ON CONFLICT(key) DO UPDATE SET value = 'dnb_official_v5'"
     );
+  }
+
+  // Seed editable Add-ons table if empty, and ensure Sugar & Jaggery exist
+  const addonCount = Number((await db.get('SELECT COUNT(*) AS cnt FROM addons')).cnt);
+  if (addonCount === 0) {
+    const defaultAddons = [
+      ['Sugar', 5, 'Sugar & Honey', 10],
+      ['Jaggery', 10, 'Sugar & Honey', 10],
+      ['Espresso', 45, 'Coffee Beans (Espresso)', 9],
+      ['Doppio', 65, 'Coffee Beans (Espresso)', 18],
+      ['Almond Milk', 75, 'Oat / Almond Milk', 150],
+      ['Oats Milk', 75, 'Oat / Almond Milk', 150],
+      ['Hazelnut Syrup', 45, 'Flavoured Syrups', 15],
+      ['Vanilla Syrup', 45, 'Flavoured Syrups', 15],
+      ['Chocolate Sauce', 45, 'Chocolate / Hazelnut Sauce', 20],
+      ['Caramel Syrup', 45, 'Flavoured Syrups', 15],
+      ['Cups', 8, 'Takeaway Cups & Lids', 1],
+      ['Cup with Lid', 12, 'Takeaway Cups & Lids', 1],
+      ['Extra Infusion Powder', 20, 'Herbal Infusion Blend', 5],
+      ['Honey', 15, 'Sugar & Honey', 15],
+      ['Cinnamon', 20, 'Spices (Cardamom/Ginger/Cinnamon)', 2],
+      ['Irish Syrup', 45, 'Flavoured Syrups', 15],
+      ['Apple Syrup', 45, 'Flavoured Syrups', 15],
+      ['Takeaway Pack', 5, 'Takeaway Cups & Lids', 1],
+      ['Cookie Takeaway', 2, 'Tissues', 1],
+    ];
+    for (const [name, price, ingName, deductQty] of defaultAddons) {
+      await db.run(
+        'INSERT INTO addons (name, price, ingredient_name, deduct_qty) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO NOTHING',
+        [name, price, ingName, deductQty]
+      );
+    }
+  } else {
+    for (const [name, price, ingName, deductQty] of [
+      ['Sugar', 5, 'Sugar & Honey', 10],
+      ['Jaggery', 10, 'Sugar & Honey', 10],
+    ]) {
+      await db.run(
+        'INSERT INTO addons (name, price, ingredient_name, deduct_qty) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO NOTHING',
+        [name, price, ingName, deductQty]
+      );
+    }
   }
 
   const settingsDefaults = [
@@ -391,6 +445,16 @@ async function seedIfEmpty(db) {
     ['google_review_url', 'https://www.google.com/maps/place/design+and+brew+(d%26b)+l+Specialty+Coffee/'],
     ['manager_pin', '1234'],
     ['opening_float', '2000'],
+    ['loyalty_target_visits', '6'],
+    ['loyalty_reward_amount', '100'],
+    [
+      'loyalty_message_template',
+      '*Coffee Rewards (Visit {visit}/{target}):* Yay! Only *{left} more visit(s)* to unlock *₹{reward} OFF* your favorite coffee!',
+    ],
+    [
+      'loyalty_unlocked_template',
+      '*CONGRATS! Coffee Reward Unlocked (Visit #{visit}):* You earned *₹{reward} OFF* on your coffee today!',
+    ],
   ];
   for (const [k, v] of settingsDefaults) {
     await db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [k, v]);
@@ -464,15 +528,15 @@ async function seedIfEmpty(db) {
       ['Lemon Iced Tea', 'Iced Teas', 149, 5, 1, 'BEVERAGE', '[]', '[]'],
 
       // Cookies, Water & Indulgence
-      ['Chocochip Cookie', 'Cookies & Savoury', 25, 5, 1, 'BAKERY', '[]', '[]'],
-      ['Choconut Cookie', 'Cookies & Savoury', 25, 5, 1, 'BAKERY', '[]', '[]'],
-      ['Oats & Raisins Cookie', 'Cookies & Savoury', 25, 5, 1, 'BAKERY', '[]', '[]'],
+      ['Chocochip Cookie', 'Indulgence', 25, 5, 1, 'BAKERY', '[]', '[]'],
+      ['Choconut Cookie', 'Indulgence', 25, 5, 1, 'BAKERY', '[]', '[]'],
+      ['Oats & Raisins Cookie', 'Indulgence', 25, 5, 1, 'BAKERY', '[]', '[]'],
       ['Water Bottle', 'd & b Classics', 10, 18, 1, 'BEVERAGE', '[]', '[]'],
       ['Choco Walnut Brownie', 'Indulgence', 135, 5, 1, 'BAKERY', '[]', '[]'],
       ['Choco Lava Cake', 'Indulgence', 110, 5, 1, 'BAKERY', '[]', '[]'],
       ['Choco Fudge Brownie', 'Indulgence', 110, 5, 1, 'BAKERY', '[]', '[]'],
       ['Double Chocolate Muffin', 'Indulgence', 145, 5, 1, 'BAKERY', '[]', '[]'],
-      ['Blueberry Muffin', 'Indulgence', 140, 5, 1, 'BAKERY', '[]', '[]'],
+      ['Blueberry Muffin', 'Indulgence', 135, 5, 1, 'BAKERY', '[]', '[]'],
       ['Blue-Pea', 'Infusions', 109, 5, 1, 'BEVERAGE', '[]', '[]'],
     ];
 

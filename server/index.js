@@ -133,6 +133,10 @@ export async function createApp(dbPath, { enableWs = true } = {}) {
         'google_review_url',
         'opening_float',
         'manager_pin',
+        'loyalty_target_visits',
+        'loyalty_reward_amount',
+        'loyalty_message_template',
+        'loyalty_unlocked_template',
         'printer_bill_ip',
         'printer_kitchen_ip',
       ];
@@ -145,6 +149,60 @@ export async function createApp(dbPath, { enableWs = true } = {}) {
         }
       }
       res.json({ ok: true });
+    })
+  );
+
+  // --- CUSTOMER LOYALTY ---
+  app.get(
+    '/api/customers/loyalty',
+    requireAuth(),
+    asyncRoute(async (req, res) => {
+      const rawPhone = String(req.query.phone || '').replace(/\D/g, '');
+      const last10 = rawPhone.length >= 10 ? rawPhone.slice(-10) : rawPhone;
+      if (last10.length < 10) {
+        return res.json({
+          total_visits: 0,
+          next_visit_number: 1,
+          target_visits: 6,
+          reward_amount: 100,
+          is_reward_visit: false,
+          visits_until_reward: 5,
+          last_name: '',
+        });
+      }
+
+      const [targetRow, rewardRow, matchingOrders] = await Promise.all([
+        db.get("SELECT value FROM settings WHERE key = 'loyalty_target_visits'"),
+        db.get("SELECT value FROM settings WHERE key = 'loyalty_reward_amount'"),
+        db.all(
+          "SELECT id, customer_name, customer_phone FROM orders WHERE status != 'VOID' AND customer_phone LIKE ? ORDER BY id DESC",
+          [`%${last10}`]
+        ),
+      ]);
+
+      const exactMatches = matchingOrders.filter((o) => {
+        const d = String(o.customer_phone || '').replace(/\D/g, '');
+        return (d.length >= 10 ? d.slice(-10) : d) === last10;
+      });
+
+      const targetVisits = Math.max(0, Number(targetRow?.value ?? 6));
+      const rewardAmount = Math.max(0, Number(rewardRow?.value ?? 100));
+      const totalVisits = exactMatches.length;
+      const nextVisitNumber = totalVisits + 1;
+      const isRewardVisit = targetVisits > 0 && nextVisitNumber % targetVisits === 0;
+      const visitsUntilReward =
+        targetVisits > 0 ? (targetVisits - (nextVisitNumber % targetVisits)) % targetVisits : 0;
+      const lastNamed = exactMatches.find((o) => o.customer_name && String(o.customer_name).trim());
+
+      res.json({
+        total_visits: totalVisits,
+        next_visit_number: nextVisitNumber,
+        target_visits: targetVisits,
+        reward_amount: rewardAmount,
+        is_reward_visit: isRewardVisit,
+        visits_until_reward: visitsUntilReward,
+        last_name: lastNamed ? String(lastNamed.customer_name).trim() : '',
+      });
     })
   );
 
@@ -217,6 +275,33 @@ export async function createApp(dbPath, { enableWs = true } = {}) {
     })
   );
 
+  app.patch(
+    '/api/menu/:id',
+    requireAuth(['ADMIN', 'MANAGER']),
+    asyncRoute(async (req, res) => {
+      const id = Number(req.params.id);
+      const existing = await db.get('SELECT * FROM menu_items WHERE id = ?', [id]);
+      if (!existing) return res.status(404).json({ error: 'Item not found' });
+      const { name, category, price, tax_rate } = req.body;
+      const cleanName = name !== undefined ? String(name).trim() : existing.name;
+      if (!cleanName) return res.status(400).json({ error: 'name is required' });
+      const nextPrice = price !== undefined ? Number(price) : existing.price;
+      if (!nextPrice || nextPrice <= 0) return res.status(400).json({ error: 'Valid price required' });
+      const nextCat = category !== undefined ? String(category).trim() : existing.category;
+      const nextTax = tax_rate !== undefined ? Number(tax_rate) : existing.tax_rate;
+      await db.run('UPDATE menu_items SET name = ?, category = ?, price = ?, tax_rate = ? WHERE id = ?', [
+        cleanName,
+        nextCat || existing.category,
+        nextPrice,
+        nextTax,
+        id,
+      ]);
+      const updated = await db.get('SELECT * FROM menu_items WHERE id = ?', [id]);
+      broadcast('MENU_UPDATED', updated);
+      res.json(updated);
+    })
+  );
+
   app.delete(
     '/api/menu/:id',
     requireAuth(['ADMIN', 'MANAGER']),
@@ -226,6 +311,80 @@ export async function createApp(dbPath, { enableWs = true } = {}) {
       if (!existing) return res.status(404).json({ error: 'Item not found' });
       await db.run('DELETE FROM menu_items WHERE id = ?', [id]);
       broadcast('MENU_UPDATED', { deletedId: id });
+      res.json({ ok: true });
+    })
+  );
+
+  // --- ADD-ONS ---
+  app.get(
+    '/api/addons',
+    requireAuth(),
+    asyncRoute(async (_req, res) => {
+      const rows = await db.all('SELECT * FROM addons ORDER BY id');
+      res.json(rows);
+    })
+  );
+
+  app.post(
+    '/api/addons',
+    requireAuth(['ADMIN', 'MANAGER']),
+    asyncRoute(async (req, res) => {
+      const { name, price, ingredient_name = '', deduct_qty = 0 } = req.body;
+      const cleanName = String(name || '').trim();
+      const numPrice = Number(price);
+      if (!cleanName || Number.isNaN(numPrice) || numPrice < 0) {
+        return res.status(400).json({ error: 'Valid name and price required' });
+      }
+      const existing = await db.get('SELECT id FROM addons WHERE LOWER(TRIM(name)) = LOWER(?)', [cleanName]);
+      if (existing) {
+        return res.status(409).json({ error: `"${cleanName}" already exists in add-ons` });
+      }
+      const info = await db.run(
+        'INSERT INTO addons (name, price, ingredient_name, deduct_qty, is_active) VALUES (?, ?, ?, ?, 1)',
+        [cleanName, numPrice, String(ingredient_name || '').trim(), Number(deduct_qty) || 0]
+      );
+      const created = await db.get('SELECT * FROM addons WHERE id = ?', [Number(info.lastInsertRowid)]);
+      res.status(201).json(created);
+    })
+  );
+
+  app.patch(
+    '/api/addons/:id',
+    requireAuth(['ADMIN', 'MANAGER']),
+    asyncRoute(async (req, res) => {
+      const id = Number(req.params.id);
+      const existing = await db.get('SELECT * FROM addons WHERE id = ?', [id]);
+      if (!existing) return res.status(404).json({ error: 'Add-on not found' });
+      const { name, price, ingredient_name, deduct_qty, is_active } = req.body;
+      const cleanName = name !== undefined ? String(name).trim() : existing.name;
+      const numPrice = price !== undefined ? Number(price) : existing.price;
+      if (!cleanName || Number.isNaN(numPrice) || numPrice < 0) {
+        return res.status(400).json({ error: 'Valid name and price required' });
+      }
+      await db.run(
+        'UPDATE addons SET name = ?, price = ?, ingredient_name = ?, deduct_qty = ?, is_active = ? WHERE id = ?',
+        [
+          cleanName,
+          numPrice,
+          ingredient_name !== undefined ? String(ingredient_name).trim() : existing.ingredient_name,
+          deduct_qty !== undefined ? Number(deduct_qty) || 0 : existing.deduct_qty,
+          is_active !== undefined ? (is_active ? 1 : 0) : existing.is_active,
+          id,
+        ]
+      );
+      const updated = await db.get('SELECT * FROM addons WHERE id = ?', [id]);
+      res.json(updated);
+    })
+  );
+
+  app.delete(
+    '/api/addons/:id',
+    requireAuth(['ADMIN', 'MANAGER']),
+    asyncRoute(async (req, res) => {
+      const id = Number(req.params.id);
+      const existing = await db.get('SELECT * FROM addons WHERE id = ?', [id]);
+      if (!existing) return res.status(404).json({ error: 'Add-on not found' });
+      await db.run('DELETE FROM addons WHERE id = ?', [id]);
       res.json({ ok: true });
     })
   );
