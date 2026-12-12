@@ -43,16 +43,27 @@ const ADDON_INGREDIENT_MAP = {
   'jaggery': [['Sugar & Honey', 10]],
   'honey': [['Sugar & Honey', 15]],
   'oat milk': [['Oat / Almond Milk', 150]],
+  'oats milk': [['Oat / Almond Milk', 150]],
   'almond milk': [['Oat / Almond Milk', 150]],
+  'espresso': [['Coffee Beans (Espresso)', 9]],
   'espresso shot': [['Coffee Beans (Espresso)', 9]],
+  'doppio': [['Coffee Beans (Espresso)', 18]],
   'doppio shot': [['Coffee Beans (Espresso)', 18]],
   'hazelnut syrup': [['Flavoured Syrups', 15]],
   'vanilla syrup': [['Flavoured Syrups', 15]],
   'caramel syrup': [['Flavoured Syrups', 15]],
+  'irish syrup': [['Flavoured Syrups', 15]],
+  'apple syrup': [['Flavoured Syrups', 15]],
   'choco sauce': [['Chocolate / Hazelnut Sauce', 20]],
+  'chocolate sauce': [['Chocolate / Hazelnut Sauce', 20]],
   'infusion powder': [['Herbal Infusion Blend', 5]],
+  'extra infusion powder': [['Herbal Infusion Blend', 5]],
+  'cinnamon': [['Spices (Cardamom/Ginger/Cinnamon)', 2]],
+  'cups': [['Takeaway Cups & Lids', 1]],
+  'cup with lid': [['Takeaway Cups & Lids', 1]],
   'takeaway pack': [['Takeaway Cups & Lids', 1]],
   'extra cup': [['Takeaway Cups & Lids', 1]],
+  'cookie takeaway': [['Tissues', 1]],
 };
 
 async function deductIngredient(tx, ingredientId, used, orderNumber, itemName, qty) {
@@ -79,7 +90,11 @@ async function deductInventoryForItems(tx, items, orderNumber) {
     }
 
     const cleanName = String(item.name || '').replace(/^\+\s*/, '').trim().toLowerCase();
-    const mapped = ADDON_INGREDIENT_MAP[cleanName];
+    const dbAddon = await tx.get('SELECT ingredient_name, deduct_qty FROM addons WHERE LOWER(TRIM(name)) = ?', [cleanName]);
+    const mapped =
+      dbAddon && dbAddon.ingredient_name && Number(dbAddon.deduct_qty) > 0
+        ? [[dbAddon.ingredient_name, Number(dbAddon.deduct_qty)]]
+        : ADDON_INGREDIENT_MAP[cleanName];
     if (mapped) {
       for (const [ingName, baseQty] of mapped) {
         const ing = await tx.get('SELECT id FROM ingredients WHERE name = ?', [ingName]);
