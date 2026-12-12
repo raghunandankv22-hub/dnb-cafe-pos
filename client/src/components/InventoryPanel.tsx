@@ -11,18 +11,19 @@ import {
   X,
   Tag,
 } from 'lucide-react';
-import type { Ingredient, MenuItem, RecipeRow, StockMovement } from '../types';
+import type { CatalogAddon, Ingredient, MenuItem, RecipeRow, StockMovement } from '../types';
 import { authFetch } from '../utils/api';
 
 interface Props {
   menu: MenuItem[];
+  addons: CatalogAddon[];
   refreshTick?: number;
   onMenuUpdated: () => void;
 }
 
-type SubTab = 'STOCK' | 'RECIPES' | 'MENU';
+type SubTab = 'STOCK' | 'ADDONS' | 'RECIPES' | 'MENU';
 
-export function InventoryPanel({ menu, refreshTick, onMenuUpdated }: Props) {
+export function InventoryPanel({ menu, addons, refreshTick, onMenuUpdated }: Props) {
   const [subTab, setSubTab] = useState<SubTab>('STOCK');
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
@@ -54,6 +55,14 @@ export function InventoryPanel({ menu, refreshTick, onMenuUpdated }: Props) {
   const [newItemPrice, setNewItemPrice] = useState('');
   const [editingPriceId, setEditingPriceId] = useState<number | null>(null);
   const [editingPriceVal, setEditingPriceVal] = useState('');
+
+  const [editingMenuItem, setEditingMenuItem] = useState<MenuItem | null>(null);
+  const [editMenuForm, setEditMenuForm] = useState({ name: '', category: 'Indulgence', price: '' });
+
+  const [newAddonName, setNewAddonName] = useState('');
+  const [newAddonPrice, setNewAddonPrice] = useState('');
+  const [editingAddon, setEditingAddon] = useState<CatalogAddon | null>(null);
+  const [editAddonForm, setEditAddonForm] = useState({ name: '', price: '' });
 
   async function loadInventory() {
     const [iRes, mRes, rRes] = await Promise.all([
@@ -175,6 +184,91 @@ export function InventoryPanel({ menu, refreshTick, onMenuUpdated }: Props) {
     }
   }
 
+  function openMenuEditor(item: MenuItem) {
+    setEditingMenuItem(item);
+    setEditMenuForm({ name: item.name, category: item.category, price: String(item.price) });
+  }
+
+  async function saveMenuEdit() {
+    if (!editingMenuItem || !editMenuForm.name.trim()) return;
+    const res = await authFetch(`/api/menu/${editingMenuItem.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: editMenuForm.name.trim(),
+        category: editMenuForm.category,
+        price: Number(editMenuForm.price) || editingMenuItem.price,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      flash(data.error || 'Could not update menu item');
+      return;
+    }
+    setEditingMenuItem(null);
+    onMenuUpdated();
+    flash(`Updated "${data.name}"`);
+  }
+
+  async function addAddon() {
+    if (!newAddonName.trim() || newAddonPrice === '') return;
+    const res = await authFetch('/api/addons', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: newAddonName.trim(),
+        price: Number(newAddonPrice) || 0,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      flash(data.error || 'Could not add add-on');
+      return;
+    }
+    setNewAddonName('');
+    setNewAddonPrice('');
+    onMenuUpdated();
+    flash(`Added add-on "${data.name}"`);
+  }
+
+  function openAddonEditor(ad: CatalogAddon) {
+    setEditingAddon(ad);
+    setEditAddonForm({
+      name: ad.name,
+      price: String(ad.price),
+    });
+  }
+
+  async function saveAddonEdit() {
+    if (!editingAddon || !editAddonForm.name.trim()) return;
+    const res = await authFetch(`/api/addons/${editingAddon.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: editAddonForm.name.trim(),
+        price: Number(editAddonForm.price) || 0,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      flash(data.error || 'Could not update add-on');
+      return;
+    }
+    setEditingAddon(null);
+    onMenuUpdated();
+    flash(`Updated add-on "${data.name}"`);
+  }
+
+  async function deleteAddon(ad: CatalogAddon) {
+    if (!window.confirm(`Delete add-on "${ad.name}"?`)) return;
+    const res = await authFetch(`/api/addons/${ad.id}`, { method: 'DELETE' });
+    if (res.ok) {
+      setEditingAddon(null);
+      onMenuUpdated();
+      flash(`Deleted add-on "${ad.name}"`);
+    }
+  }
+
   function openRecipeEditor(item: MenuItem) {
     const existing = recipes
       .filter((r) => r.menu_item_id === item.id)
@@ -276,14 +370,14 @@ export function InventoryPanel({ menu, refreshTick, onMenuUpdated }: Props) {
 
       {/* Sub-navigation */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-white border border-slate-200 rounded-xl p-2 shadow-xs">
-        <div className="grid grid-cols-3 sm:flex gap-1 w-full sm:w-auto">
+        <div className="grid grid-cols-4 sm:flex gap-1 bg-slate-100/80 p-1 rounded-xl w-full sm:w-auto">
           <button
             onClick={() => setSubTab('STOCK')}
-            className={`px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-              subTab === 'STOCK' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            className={`px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition ${
+              subTab === 'STOCK' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-white/70'
             }`}
           >
-            <Package className="w-3.5 h-3.5 shrink-0" />
+            <Package className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
             <span className="truncate">Stock</span>
             {lowCount > 0 && (
               <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-bold">
@@ -292,26 +386,35 @@ export function InventoryPanel({ menu, refreshTick, onMenuUpdated }: Props) {
             )}
           </button>
           <button
-            onClick={() => setSubTab('RECIPES')}
-            className={`px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-              subTab === 'RECIPES' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            onClick={() => setSubTab('ADDONS')}
+            className={`px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition ${
+              subTab === 'ADDONS' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-white/70'
             }`}
           >
-            <Coffee className="w-3.5 h-3.5 shrink-0" />
+            <Plus className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
+            <span className="truncate">Add-ons</span>
+          </button>
+          <button
+            onClick={() => setSubTab('RECIPES')}
+            className={`px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition ${
+              subTab === 'RECIPES' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-white/70'
+            }`}
+          >
+            <Coffee className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
             <span className="truncate">Recipes</span>
           </button>
           <button
             onClick={() => setSubTab('MENU')}
-            className={`px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-              subTab === 'MENU' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            className={`px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition ${
+              subTab === 'MENU' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-white/70'
             }`}
           >
-            <Tag className="w-3.5 h-3.5 shrink-0" />
+            <Tag className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
             <span className="truncate">Menu</span>
           </button>
         </div>
-        <div className="text-[11px] text-slate-500 px-1 sm:px-2">
-          {ingredients.length} raw materials · {menu.length} menu items
+        <div className="text-[11px] text-slate-500 text-center sm:text-right px-1 sm:px-2">
+          {ingredients.length} raw materials · {addons.length} add-ons · {menu.length} menu items
         </div>
       </div>
 
@@ -632,22 +735,34 @@ export function InventoryPanel({ menu, refreshTick, onMenuUpdated }: Props) {
             {/* Mobile Cards (< md) */}
             <div className="md:hidden space-y-2 max-h-[500px] overflow-y-auto">
               {filteredMenu.map((m) => (
-                <div key={m.id} className="border border-slate-200 rounded-xl p-3 bg-slate-50/70 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-[10px] font-semibold text-emerald-700 uppercase">{m.category}</div>
-                      <div className="text-xs font-bold text-slate-900">{m.name}</div>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                <div key={m.id} className="border border-slate-200 rounded-xl px-3 py-2.5 bg-slate-50/70 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold text-emerald-700 uppercase truncate">
+                      {m.category}
+                    </span>
+                    <button
+                      onClick={() => toggleAvailability(m)}
+                      className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                        m.is_available
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-rose-50 text-rose-700 border border-rose-200'
+                      }`}
+                    >
+                      {m.is_available ? 'Available' : 'Sold Out'}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 truncate">{m.name}</span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-xs font-bold text-slate-900">
+                        ₹{m.price}
+                      </span>
                       <button
-                        onClick={() => toggleAvailability(m)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-                          m.is_available
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-rose-50 text-rose-700 border border-rose-200'
-                        }`}
+                        onClick={() => openMenuEditor(m)}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-700 hover:bg-emerald-50"
+                        title="Edit menu item"
                       >
-                        {m.is_available ? 'Available' : 'Sold Out'}
+                        <Edit3 className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => deleteMenuItem(m)}
@@ -657,35 +772,6 @@ export function InventoryPanel({ menu, refreshTick, onMenuUpdated }: Props) {
                         <Trash className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                  </div>
-                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/70 text-xs">
-                    <span className="text-slate-500">Selling Price</span>
-                    {editingPriceId === m.id ? (
-                      <div className="inline-flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          value={editingPriceVal}
-                          onChange={(e) => setEditingPriceVal(e.target.value)}
-                          className="w-20 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs"
-                        />
-                        <button
-                          onClick={() => savePrice(m)}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold"
-                        >
-                          Save
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        onClick={() => {
-                          setEditingPriceId(m.id);
-                          setEditingPriceVal(String(m.price));
-                        }}
-                        className="font-black text-slate-900 hover:text-emerald-700"
-                      >
-                        ₹{m.price} ✎
-                      </button>
-                    )}
                   </div>
                 </div>
               ))}
@@ -745,6 +831,13 @@ export function InventoryPanel({ menu, refreshTick, onMenuUpdated }: Props) {
                             {m.is_available ? 'Available' : 'Sold Out'}
                           </button>
                           <button
+                            onClick={() => openMenuEditor(m)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-50"
+                            title="Edit menu item"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
                             onClick={() => deleteMenuItem(m)}
                             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
                             title="Delete menu item"
@@ -781,7 +874,6 @@ export function InventoryPanel({ menu, refreshTick, onMenuUpdated }: Props) {
               <option>Teas (with milk)</option>
               <option>Clear Blend (w/o milk)</option>
               <option>Iced Teas</option>
-              <option>Cookies &amp; Savoury</option>
               <option>Indulgence</option>
             </select>
             <input
@@ -796,6 +888,80 @@ export function InventoryPanel({ menu, refreshTick, onMenuUpdated }: Props) {
               className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
             >
               + Add to Menu
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: ADD-ONS MANAGEMENT */}
+      {subTab === 'ADDONS' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-3 sm:p-4 space-y-3 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Quick Add-ons &amp; Takeaway Charges</h2>
+                <p className="text-xs text-slate-500">
+                  Add, edit prices, or delete add-ons shown on the Billing screen.
+                </p>
+              </div>
+              <span className="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">
+                {addons.length} items
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {addons.map((ad) => (
+                <div
+                  key={ad.id}
+                  className="border border-slate-200 rounded-xl px-3 py-2.5 bg-slate-50/70 hover:bg-slate-50 flex items-center justify-between gap-2"
+                >
+                  <span className="text-xs font-bold text-slate-900 truncate">{ad.name}</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700">
+                      ₹{ad.price}
+                    </span>
+                    <button
+                      onClick={() => openAddonEditor(ad)}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-700 hover:bg-emerald-50"
+                      title="Edit add-on"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => deleteAddon(ad)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                      title="Delete add-on"
+                    >
+                      <Trash className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 shadow-xs">
+            <h3 className="text-xs font-bold text-slate-900">Add New Add-on</h3>
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                value={newAddonName}
+                onChange={(e) => setNewAddonName(e.target.value)}
+                placeholder="Name (e.g. Soy Milk)"
+                className="col-span-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-xs"
+              />
+              <input
+                type="number"
+                value={newAddonPrice}
+                onChange={(e) => setNewAddonPrice(e.target.value)}
+                placeholder="₹ Price"
+                className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-xs"
+              />
+            </div>
+            <button
+              onClick={addAddon}
+              className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+            >
+              + Add Add-on
             </button>
           </div>
         </div>
@@ -962,6 +1128,118 @@ export function InventoryPanel({ menu, refreshTick, onMenuUpdated }: Props) {
                 className="py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1"
               >
                 <Save className="w-3.5 h-3.5" /> Save Recipe
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Menu Item Modal */}
+      {editingMenuItem && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 max-w-sm w-full space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">Edit Menu Item</h3>
+              <button onClick={() => setEditingMenuItem(null)} className="text-slate-400 hover:text-slate-800">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2.5 text-xs">
+              <div>
+                <label className="text-[10px] font-semibold text-slate-500 uppercase">Item Name</label>
+                <input
+                  value={editMenuForm.name}
+                  onChange={(e) => setEditMenuForm((p) => ({ ...p, name: e.target.value }))}
+                  className="w-full mt-0.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-semibold text-slate-500 uppercase">Category</label>
+                <select
+                  value={editMenuForm.category}
+                  onChange={(e) => setEditMenuForm((p) => ({ ...p, category: e.target.value }))}
+                  className="w-full mt-0.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5"
+                >
+                  <option>d &amp; b Classics</option>
+                  <option>d &amp; b Signature</option>
+                  <option>d &amp; b Specials</option>
+                  <option>Matcha</option>
+                  <option>Infusions</option>
+                  <option>Teas (with milk)</option>
+                  <option>Clear Blend (w/o milk)</option>
+                  <option>Iced Teas</option>
+                  <option>Indulgence</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[10px] font-semibold text-slate-500 uppercase">Price (₹)</label>
+                <input
+                  type="number"
+                  value={editMenuForm.price}
+                  onChange={(e) => setEditMenuForm((p) => ({ ...p, price: e.target.value }))}
+                  className="w-full mt-0.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                onClick={() => setEditingMenuItem(null)}
+                className="py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={saveMenuEdit}
+                className="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1"
+              >
+                <Save className="w-3.5 h-3.5" /> Save Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Add-on Modal */}
+      {editingAddon && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 max-w-sm w-full space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">Edit Add-on</h3>
+              <button onClick={() => setEditingAddon(null)} className="text-slate-400 hover:text-slate-800">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2.5 text-xs">
+              <div>
+                <label className="text-[10px] font-semibold text-slate-500 uppercase">Add-on Name</label>
+                <input
+                  value={editAddonForm.name}
+                  onChange={(e) => setEditAddonForm((p) => ({ ...p, name: e.target.value }))}
+                  className="w-full mt-0.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-semibold text-slate-500 uppercase">Price (₹)</label>
+                <input
+                  type="number"
+                  value={editAddonForm.price}
+                  onChange={(e) => setEditAddonForm((p) => ({ ...p, price: e.target.value }))}
+                  className="w-full mt-0.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                onClick={() => setEditingAddon(null)}
+                className="py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={saveAddonEdit}
+                className="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1"
+              >
+                <Save className="w-3.5 h-3.5" /> Save Changes
               </button>
             </div>
           </div>

@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import type { AddonOption, CartItem, Ingredient, MenuItem, Order, PosSettings, VariantOption } from '../types';
+import type { AddonOption, CartItem, CatalogAddon, Ingredient, MenuItem, Order, PosSettings, VariantOption } from '../types';
 import { authFetch } from '../utils/api';
 
 interface Props {
@@ -24,27 +24,11 @@ interface Props {
   orders: Order[];
   settings: PosSettings;
   lowStock: Ingredient[];
+  addons: CatalogAddon[];
   waConnected: boolean;
   onOpenWaLink: () => void;
   onOrderCreated: () => void;
 }
-
-const QUICK_PAID_ADDONS: { name: string; price: number }[] = [
-  { name: 'Sugar', price: 5 },
-  { name: 'Jaggery', price: 10 },
-  { name: 'Honey', price: 20 },
-  { name: 'Oat Milk', price: 75 },
-  { name: 'Almond Milk', price: 75 },
-  { name: 'Espresso Shot', price: 45 },
-  { name: 'Doppio Shot', price: 65 },
-  { name: 'Hazelnut Syrup', price: 45 },
-  { name: 'Vanilla Syrup', price: 45 },
-  { name: 'Caramel Syrup', price: 45 },
-  { name: 'Choco Sauce', price: 45 },
-  { name: 'Infusion Powder', price: 20 },
-  { name: 'Takeaway Pack', price: 5 },
-  { name: 'Extra Cup', price: 8 },
-];
 
 function formatWhatsAppPhone(raw?: string | null): string {
   const digits = (raw || '').replace(/\D/g, '');
@@ -53,7 +37,7 @@ function formatWhatsAppPhone(raw?: string | null): string {
   return digits;
 }
 
-function buildWhatsAppReceiptText(order: Order, settings: PosSettings): string {
+function buildWhatsAppReceiptText(order: Order, settings: PosSettings, loyaltyLine?: string): string {
   const cafeName = settings.merchant_name || 'design and brew (d&b) | Specialty Coffee';
   const tagline = settings.merchant_tagline || "It's never just about the coffee";
   const dateStr = new Date(order.created_at).toLocaleString('en-IN', {
@@ -80,6 +64,7 @@ function buildWhatsAppReceiptText(order: Order, settings: PosSettings): string {
     `SGST (2.5%): ₹${order.sgst.toFixed(2)}`,
     `*Grand Total: ₹${order.total.toFixed(2)}*`,
     `Paid via: ${order.payment_mode || 'UPI'} (${order.payment_status})`,
+    ...(loyaltyLine ? [`--------------------`, loyaltyLine] : []),
     `--------------------`,
     `Thank you for visiting!`,
     `_${tagline}_`,
@@ -92,13 +77,22 @@ function buildWhatsAppReceiptText(order: Order, settings: PosSettings): string {
   return lines.join('\n');
 }
 
-export function PosBilling({ menu, orders, settings, lowStock, waConnected, onOrderCreated }: Props) {
+export function PosBilling({ menu, orders, settings, lowStock, addons, waConnected, onOrderCreated }: Props) {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [discount, setDiscount] = useState(0);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [loyalty, setLoyalty] = useState<{
+    total_visits: number;
+    next_visit_number: number;
+    target_visits: number;
+    reward_amount: number;
+    is_reward_visit: boolean;
+    visits_until_reward: number;
+    last_name: string;
+  } | null>(null);
   const [paymentMode, setPaymentMode] = useState<'UPI' | 'CASH' | 'CARD' | 'SPLIT'>('UPI');
   const [splitAmounts, setSplitAmounts] = useState({ UPI: 0, CASH: 0, CARD: 0 });
   const [lastReceipt, setLastReceipt] = useState<Order | null>(null);
@@ -119,6 +113,28 @@ export function PosBilling({ menu, orders, settings, lowStock, waConnected, onOr
   const lowStockSig = lowStock.map((i) => `${i.id}:${i.current_stock}`).join(',');
 
   const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const digits = customerPhone.replace(/\D/g, '');
+    if (digits.length < 10) {
+      setLoyalty(null);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await authFetch(`/api/customers/loyalty?phone=${encodeURIComponent(digits)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        setLoyalty(data);
+        if (data.last_name) {
+          setCustomerName((prev) => (prev.trim() ? prev : data.last_name));
+        }
+      } catch {
+        // ignore transient lookup errors
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [customerPhone]);
 
   const categories = useMemo(() => ['All', ...Array.from(new Set(menu.map((m) => m.category)))], [menu]);
 
@@ -319,14 +335,57 @@ export function PosBilling({ menu, orders, settings, lowStock, waConnected, onOr
     onOrderCreated();
   }
 
+  function getLoyaltyLineForOrder(order: Order): string {
+    const targetVisits = Math.max(0, Number(settings.loyalty_target_visits ?? 6));
+    const rewardAmount = Math.max(0, Number(settings.loyalty_reward_amount ?? 100));
+    if (targetVisits <= 0) return '';
+    const digits = (receiptPhone || order.customer_phone || '').replace(/\D/g, '');
+    const last10 = digits.length >= 10 ? digits.slice(-10) : '';
+    if (!last10) return '';
+
+    const matchingCount = orders.filter((o) => {
+      if (o.status === 'VOID') return false;
+      const d = (o.customer_phone || '').replace(/\D/g, '');
+      return (d.length >= 10 ? d.slice(-10) : '') === last10;
+    }).length;
+
+    // Ensure the current settled order is counted at least once
+    const hasCurrent = orders.some((o) => o.id === order.id);
+    const visitCount = hasCurrent ? Math.max(1, matchingCount) : matchingCount + 1;
+    const rem = visitCount % targetVisits;
+    const visitsLeft = targetVisits - rem;
+
+    if (rem === 0) {
+      const tpl =
+        settings.loyalty_unlocked_template?.trim() ||
+        '*CONGRATS! Coffee Reward Unlocked (Visit #{visit}):* You earned *₹{reward} OFF* on your coffee today!';
+      return tpl
+        .replace(/\{visit\}/g, String(visitCount))
+        .replace(/\{target\}/g, String(targetVisits))
+        .replace(/\{left\}/g, '0')
+        .replace(/\{reward\}/g, String(rewardAmount));
+    }
+
+    const defaultProgress =
+      visitsLeft === 1
+        ? '*Coffee Rewards (Visit {visit}/{target}):* Almost there! Just *1 more visit* to unlock *₹{reward} OFF* your next coffee!'
+        : '*Coffee Rewards (Visit {visit}/{target}):* Yay! Only *{left} more visits* to unlock *₹{reward} OFF* your favorite coffee!';
+    const tpl = settings.loyalty_message_template?.trim() || defaultProgress;
+    return tpl
+      .replace(/\{visit\}/g, String(rem))
+      .replace(/\{target\}/g, String(targetVisits))
+      .replace(/\{left\}/g, String(visitsLeft))
+      .replace(/\{reward\}/g, String(rewardAmount));
+  }
+
   function getWhatsAppUrl(order: Order) {
-    const text = encodeURIComponent(buildWhatsAppReceiptText(order, settings));
+    const text = encodeURIComponent(buildWhatsAppReceiptText(order, settings, getLoyaltyLineForOrder(order)));
     const phone = formatWhatsAppPhone(receiptPhone || order.customer_phone);
     return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
   }
 
   async function copyBillText(order: Order) {
-    await navigator.clipboard.writeText(buildWhatsAppReceiptText(order, settings));
+    await navigator.clipboard.writeText(buildWhatsAppReceiptText(order, settings, getLoyaltyLineForOrder(order)));
     setCopiedBill(true);
     setTimeout(() => setCopiedBill(false), 2000);
   }
@@ -527,22 +586,26 @@ export function PosBilling({ menu, orders, settings, lowStock, waConnected, onOr
           )}
 
           {/* Quick Add-ons */}
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-2">
-            <div className="text-[10px] font-bold text-slate-500 uppercase">Quick Add-ons</div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {QUICK_PAID_ADDONS.map((ad) => (
-                <button
-                  key={ad.name}
-                  type="button"
-                  onClick={() => addPaidAddon(ad)}
-                  className="flex items-center justify-between gap-1 px-2 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-[11px] font-semibold text-emerald-800 text-left"
-                >
-                  <span className="truncate">+ {ad.name}</span>
-                  <span className="shrink-0 font-bold text-emerald-700">₹{ad.price}</span>
-                </button>
-              ))}
+          {addons.filter((a) => a.is_active !== 0).length > 0 && (
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-2">
+              <div className="text-[10px] font-bold text-slate-500 uppercase">Quick Add-ons</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {addons
+                  .filter((a) => a.is_active !== 0)
+                  .map((ad) => (
+                    <button
+                      key={ad.id}
+                      type="button"
+                      onClick={() => addPaidAddon(ad)}
+                      className="flex items-center justify-between gap-1 px-2 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-[11px] font-semibold text-emerald-800 text-left"
+                    >
+                      <span className="truncate">+ {ad.name}</span>
+                      <span className="shrink-0 font-bold text-emerald-700">₹{ad.price}</span>
+                    </button>
+                  ))}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Customer Name, WhatsApp & Discount */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
@@ -576,6 +639,59 @@ export function PosBilling({ menu, orders, settings, lowStock, waConnected, onOr
               />
             </div>
           </div>
+
+          {loyalty && loyalty.target_visits > 0 && (
+            <div
+              className={`rounded-xl px-3 py-2 border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                loyalty.is_reward_visit
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                  : 'bg-amber-50/70 border-amber-200 text-amber-900'
+              }`}
+            >
+              <div className="space-y-1">
+                <div className="font-bold flex items-center gap-1.5">
+                  <span>
+                    {loyalty.is_reward_visit
+                      ? `Visit #${loyalty.next_visit_number} · Reward Unlocked!`
+                      : `Loyalty Visit #${loyalty.next_visit_number}`}
+                  </span>
+                  <span className="text-[11px] font-medium opacity-80">
+                    ({loyalty.is_reward_visit
+                      ? `₹${loyalty.reward_amount} off eligible`
+                      : `${loyalty.visits_until_reward} more for ₹${loyalty.reward_amount} off`})
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: Math.min(loyalty.target_visits, 12) }).map((_, idx) => {
+                    const cyclePos =
+                      loyalty.next_visit_number % loyalty.target_visits === 0
+                        ? loyalty.target_visits
+                        : loyalty.next_visit_number % loyalty.target_visits;
+                    const filled = idx < cyclePos;
+                    return (
+                      <span
+                        key={idx}
+                        className={`w-2.5 h-2.5 rounded-full border ${
+                          filled
+                            ? 'bg-emerald-600 border-emerald-600'
+                            : 'bg-white border-slate-300'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+              {loyalty.is_reward_visit && loyalty.reward_amount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setDiscount(loyalty.reward_amount)}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shrink-0"
+                >
+                  Apply ₹{loyalty.reward_amount} Off
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Totals */}
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1 text-xs">

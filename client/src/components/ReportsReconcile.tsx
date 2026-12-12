@@ -70,6 +70,16 @@ export function ReportsReconcile({ orders, settings, onSettingsSaved }: Props) {
   const [merchantPhone, setMerchantPhone] = useState(settings.merchant_phone || '');
   const [reviewUrl, setReviewUrl] = useState(settings.google_review_url || '');
   const [openingFloat, setOpeningFloat] = useState(settings.opening_float || '2000');
+  const [loyaltyTarget, setLoyaltyTarget] = useState(settings.loyalty_target_visits || '6');
+  const [loyaltyReward, setLoyaltyReward] = useState(settings.loyalty_reward_amount || '100');
+  const [loyaltyMsgTemplate, setLoyaltyMsgTemplate] = useState(
+    settings.loyalty_message_template ||
+      '*Coffee Rewards (Visit {visit}/{target}):* Yay! Only *{left} more visit(s)* to unlock *₹{reward} OFF* your favorite coffee!'
+  );
+  const [loyaltyUnlockedTemplate, setLoyaltyUnlockedTemplate] = useState(
+    settings.loyalty_unlocked_template ||
+      '*CONGRATS! Coffee Reward Unlocked (Visit #{visit}):* You earned *₹{reward} OFF* on your coffee today!'
+  );
   const [savedMsg, setSavedMsg] = useState(false);
 
   useEffect(() => {
@@ -79,6 +89,16 @@ export function ReportsReconcile({ orders, settings, onSettingsSaved }: Props) {
     setMerchantPhone(settings.merchant_phone || '');
     setReviewUrl(settings.google_review_url || '');
     setOpeningFloat(settings.opening_float || '2000');
+    setLoyaltyTarget(settings.loyalty_target_visits || '6');
+    setLoyaltyReward(settings.loyalty_reward_amount || '100');
+    setLoyaltyMsgTemplate(
+      settings.loyalty_message_template ||
+        '*Coffee Rewards (Visit {visit}/{target}):* Yay! Only *{left} more visit(s)* to unlock *₹{reward} OFF* your favorite coffee!'
+    );
+    setLoyaltyUnlockedTemplate(
+      settings.loyalty_unlocked_template ||
+        '*CONGRATS! Coffee Reward Unlocked (Visit #{visit}):* You earned *₹{reward} OFF* on your coffee today!'
+    );
   }, [settings]);
 
   const loadReports = useCallback(async () => {
@@ -108,6 +128,10 @@ export function ReportsReconcile({ orders, settings, onSettingsSaved }: Props) {
         merchant_phone: merchantPhone,
         google_review_url: reviewUrl,
         opening_float: openingFloat,
+        loyalty_target_visits: loyaltyTarget,
+        loyalty_reward_amount: loyaltyReward,
+        loyalty_message_template: loyaltyMsgTemplate,
+        loyalty_unlocked_template: loyaltyUnlockedTemplate,
       }),
     });
     onSettingsSaved();
@@ -436,11 +460,53 @@ export function ReportsReconcile({ orders, settings, onSettingsSaved }: Props) {
                 className="w-full mt-0.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5"
               />
             </div>
+            <div>
+              <label className="text-[10px] font-semibold text-slate-500 uppercase">Loyalty Reward Every (Visits)</label>
+              <input
+                type="number"
+                min={0}
+                value={loyaltyTarget}
+                onChange={(e) => setLoyaltyTarget(e.target.value)}
+                className="w-full mt-0.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-semibold text-slate-500 uppercase">Loyalty Reward Off (₹)</label>
+              <input
+                type="number"
+                min={0}
+                value={loyaltyReward}
+                onChange={(e) => setLoyaltyReward(e.target.value)}
+                className="w-full mt-0.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5"
+              />
+            </div>
             <div className="sm:col-span-2">
               <label className="text-[10px] font-semibold text-slate-500 uppercase">Google Review Link</label>
               <input
                 value={reviewUrl}
                 onChange={(e) => setReviewUrl(e.target.value)}
+                className="w-full mt-0.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="text-[10px] font-semibold text-slate-500 uppercase">
+                WhatsApp Loyalty Message (uses {'{visit}'}, {'{target}'}, {'{left}'}, {'{reward}'})
+              </label>
+              <textarea
+                rows={2}
+                value={loyaltyMsgTemplate}
+                onChange={(e) => setLoyaltyMsgTemplate(e.target.value)}
+                className="w-full mt-0.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="text-[10px] font-semibold text-slate-500 uppercase">
+                WhatsApp Reward Unlocked Message (uses {'{visit}'}, {'{reward}'})
+              </label>
+              <textarea
+                rows={2}
+                value={loyaltyUnlockedTemplate}
+                onChange={(e) => setLoyaltyUnlockedTemplate(e.target.value)}
                 className="w-full mt-0.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5"
               />
             </div>
