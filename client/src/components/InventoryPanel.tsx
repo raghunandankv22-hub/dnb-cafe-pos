@@ -785,7 +785,7 @@ export function InventoryPanel({ menu, addons, refreshTick, onMenuUpdated }: Pro
                     <th className="py-2">Item</th>
                     <th className="py-2">Category</th>
                     <th className="py-2">Price</th>
-                    <th className="py-2 text-right">Status</th>
+                    <th className="py-2 text-right">Status / Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
