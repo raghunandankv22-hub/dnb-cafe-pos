@@ -118,24 +118,6 @@ export function PinLogin({ onSuccess }: Props) {
         >
           <LogIn className="w-4 h-4" /> Unlock Counter
         </button>
-
-        <div className="border-t border-slate-200 pt-3">
-          <div className="text-[11px] text-slate-500 text-center mb-2">Quick Staff Access:</div>
-          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-            {[
-              { label: 'Owner (1234)', pin: '1234' },
-              { label: 'Cashier (1111)', pin: '1111' },
-            ].map((q) => (
-              <button
-                key={q.pin}
-                onClick={() => submitPin(q.pin)}
-                className="py-1.5 px-2 rounded-lg bg-slate-50 border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/60 text-slate-700 font-medium transition"
-              >
-                {q.label}
-              </button>
-            ))}
-          </div>
-        </div>
       </div>
     </div>
   );
