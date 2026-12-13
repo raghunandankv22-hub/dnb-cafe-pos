@@ -199,7 +199,7 @@ export default function App() {
               d&amp;b
             </div>
             <div className="min-w-0">
-              <div className="font-bold text-xs sm:text-sm text-slate-900 leading-none truncate">
+              <div className="font-bold text-xs sm:text-sm text-slate-900 leading-snug truncate">
                 design and brew (d&amp;b)
               </div>
               <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 truncate">
