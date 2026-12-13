@@ -132,7 +132,7 @@ export async function createDatabase(
   // Fast path for existing cloud/local databases already on current schema & seed
   try {
     const ver = await db.get("SELECT value FROM settings WHERE key = 'menu_version'");
-    if (ver?.value === 'dnb_official_v5') {
+    if (ver?.value === 'dnb_official_v7') {
       return db;
     }
   } catch {
@@ -316,8 +316,209 @@ async function ensureColumn(db, table, column, definition) {
 }
 
 async function seedIfEmpty(db) {
+  const EXTRA_PDF_INGREDIENTS = [
+    ['Frappe Powder', 'g', 1500, 300, 0.5],
+    ['Vanilla Syrup', 'ml', 1500, 300, 0.6],
+    ['Chocolate Ganache', 'g', 1500, 300, 0.8],
+    ['Chocolate Sauce', 'ml', 1500, 300, 0.55],
+    ['Fresh Cream', 'ml', 1500, 300, 0.3],
+    ['Peanut Butter', 'g', 1000, 200, 0.45],
+    ['Brown Sugar', 'g', 1500, 300, 0.12],
+    ['Cinnamon Powder', 'g', 300, 50, 1.2],
+    ['Green Apple Syrup', 'ml', 1000, 200, 0.6],
+    ['Peach Syrup', 'ml', 1000, 200, 0.6],
+    ['Orange Juice', 'ml', 3000, 500, 0.15],
+    ['Lemon Juice', 'ml', 1000, 200, 0.2],
+    ['Cold Brew Concentrate', 'ml', 2000, 400, 0.4],
+    ['Ice Cubes', 'g', 10000, 2000, 0.02],
+  ];
+
+  const PDF_RECIPE_LINKS = [
+    // Page 1
+    ['Espresso', 'Espresso Coffee Powder', 16],
+    ['Espresso', 'Takeaway Cups & Lids', 1],
+    ['Doppio', 'Espresso Coffee Powder', 20],
+    ['Doppio', 'Takeaway Cups & Lids', 1],
+    ['Americano Hot/Iced', 'Espresso Coffee Powder', 16],
+    ['Americano Hot/Iced', 'Takeaway Cups & Lids', 1],
+    ['Cortado', 'Espresso Coffee Powder', 20],
+    ['Cortado', 'Full Cream Milk', 100],
+    ['Cortado', 'Takeaway Cups & Lids', 1],
+    ['Cappuccino', 'Espresso Coffee Powder', 16],
+    ['Cappuccino', 'Full Cream Milk', 150],
+    ['Cappuccino', 'Takeaway Cups & Lids', 1],
+    // Page 2
+    ['Flat White', 'Espresso Coffee Powder', 18],
+    ['Flat White', 'Full Cream Milk', 150],
+    ['Flat White', 'Takeaway Cups & Lids', 1],
+    ['Filter Coffee', 'Filter Coffee Powder', 16],
+    ['Filter Coffee', 'Full Cream Milk', 150],
+    ['Filter Coffee', 'Takeaway Cups & Lids', 1],
+    // Page 3-4
+    ['Classic Cold Coffee', 'Espresso Coffee Powder', 20],
+    ['Classic Cold Coffee', 'Full Cream Milk', 115],
+    ['Classic Cold Coffee', 'Frappe Powder', 15],
+    ['Classic Cold Coffee', 'Brown Sugar', 10],
+    ['Classic Cold Coffee', 'Ice Cubes', 100],
+    ['Classic Cold Coffee', 'Takeaway Cups & Lids', 1],
+    ['Espresso Tonic', 'Espresso Coffee Powder', 16],
+    ['Espresso Tonic', 'Tonic Water', 150],
+    ['Espresso Tonic', 'Ice Cubes', 100],
+    ['Espresso Tonic', 'Takeaway Cups & Lids', 1],
+    ['Hazelnut Frappe', 'Espresso Coffee Powder', 20],
+    ['Hazelnut Frappe', 'Full Cream Milk', 150],
+    ['Hazelnut Frappe', 'Frappe Powder', 15],
+    ['Hazelnut Frappe', 'Hazelnut Syrup', 30],
+    ['Hazelnut Frappe', 'Chocolate Sauce', 10],
+    ['Hazelnut Frappe', 'Ice Cubes', 100],
+    ['Hazelnut Frappe', 'Takeaway Cups & Lids', 1],
+    ['Irish Mocha Frappe', 'Espresso Coffee Powder', 20],
+    ['Irish Mocha Frappe', 'Full Cream Milk', 150],
+    ['Irish Mocha Frappe', 'Frappe Powder', 15],
+    ['Irish Mocha Frappe', 'Chocolate Sauce', 10],
+    ['Irish Mocha Frappe', 'Irish Cream Syrup', 30],
+    ['Irish Mocha Frappe', 'Cocoa Powder', 3],
+    ['Irish Mocha Frappe', 'Ice Cubes', 100],
+    ['Irish Mocha Frappe', 'Takeaway Cups & Lids', 1],
+    ['Coconut Cloud', 'Espresso Coffee Powder', 16],
+    ['Coconut Cloud', 'Vanilla Syrup', 15],
+    ['Coconut Cloud', 'Fresh Cream', 30],
+    ['Coconut Cloud', 'Tender Coconut Water', 130],
+    ['Coconut Cloud', 'Ice Cubes', 100],
+    ['Coconut Cloud', 'Takeaway Cups & Lids', 1],
+    ['Crème Brulee', 'Espresso Coffee Powder', 16],
+    ['Crème Brulee', 'Vanilla Syrup', 15],
+    ['Crème Brulee', 'Caramel Syrup', 15],
+    ['Crème Brulee', 'Full Cream Milk', 250],
+    ['Crème Brulee', 'Sugar & Honey', 10],
+    ['Crème Brulee', 'Takeaway Cups & Lids', 1],
+    // Page 4-5
+    ['Hot Chocolate', 'Chocolate Ganache', 50],
+    ['Hot Chocolate', 'Condensed Milk', 20],
+    ['Hot Chocolate', 'Full Cream Milk', 120],
+    ['Hot Chocolate', 'Cocoa Powder', 3],
+    ['Hot Chocolate', 'Takeaway Cups & Lids', 1],
+    // Page 6-8
+    ['Honey Cinnamon Cappuccino', 'Espresso Coffee Powder', 16],
+    ['Honey Cinnamon Cappuccino', 'Full Cream Milk', 130],
+    ['Honey Cinnamon Cappuccino', 'Sugar & Honey', 20],
+    ['Honey Cinnamon Cappuccino', 'Cinnamon Powder', 1],
+    ['Honey Cinnamon Cappuccino', 'Takeaway Cups & Lids', 1],
+    ['Cafe Mocha', 'Espresso Coffee Powder', 16],
+    ['Cafe Mocha', 'Chocolate Ganache', 15],
+    ['Cafe Mocha', 'Condensed Milk', 10],
+    ['Cafe Mocha', 'Full Cream Milk', 120],
+    ['Cafe Mocha', 'Takeaway Cups & Lids', 1],
+    ['Choco Latte Hot / Iced', 'Espresso Coffee Powder', 16],
+    ['Choco Latte Hot / Iced', 'Chocolate Sauce', 20],
+    ['Choco Latte Hot / Iced', 'Full Cream Milk', 150],
+    ['Choco Latte Hot / Iced', 'Takeaway Cups & Lids', 1],
+    ['Caramel Latte Hot / Iced', 'Espresso Coffee Powder', 16],
+    ['Caramel Latte Hot / Iced', 'Caramel Syrup', 20],
+    ['Caramel Latte Hot / Iced', 'Full Cream Milk', 150],
+    ['Caramel Latte Hot / Iced', 'Takeaway Cups & Lids', 1],
+    ['Vietnamese Iced', 'Espresso Coffee Powder', 20],
+    ['Vietnamese Iced', 'Condensed Milk', 40],
+    ['Vietnamese Iced', 'Ice Cubes', 100],
+    ['Vietnamese Iced', 'Takeaway Cups & Lids', 1],
+    ['Citrus Espresso Cooler', 'Espresso Coffee Powder', 16],
+    ['Citrus Espresso Cooler', 'Green Apple Syrup', 25],
+    ['Citrus Espresso Cooler', 'Lemon Juice', 5],
+    ['Citrus Espresso Cooler', 'Orange Juice', 100],
+    ['Citrus Espresso Cooler', 'Ice Cubes', 100],
+    ['Citrus Espresso Cooler', 'Takeaway Cups & Lids', 1],
+    ['Greek Frappe', 'Espresso Coffee Powder', 16],
+    ['Greek Frappe', 'Frappe Powder', 15],
+    ['Greek Frappe', 'Brown Sugar', 15],
+    ['Greek Frappe', 'Full Cream Milk', 130],
+    ['Greek Frappe', 'Ice Cubes', 100],
+    ['Greek Frappe', 'Takeaway Cups & Lids', 1],
+    ['Special Latte', 'Espresso Coffee Powder', 16],
+    ['Special Latte', 'Condensed Milk', 20],
+    ['Special Latte', 'Cinnamon Powder', 1],
+    ['Special Latte', 'Full Cream Milk', 120],
+    ['Special Latte', 'Takeaway Cups & Lids', 1],
+    // Page 9-11
+    ['Matcha Latte Hot / Iced', 'Ceremonial Matcha Powder', 3],
+    ['Matcha Latte Hot / Iced', 'Sugar & Honey', 20],
+    ['Matcha Latte Hot / Iced', 'Full Cream Milk', 120],
+    ['Matcha Latte Hot / Iced', 'Takeaway Cups & Lids', 1],
+    ['Matcha Cream', 'Ceremonial Matcha Powder', 3],
+    ['Matcha Cream', 'Sugar & Honey', 20],
+    ['Matcha Cream', 'Full Cream Milk', 150],
+    ['Matcha Cream', 'Ice Cubes', 100],
+    ['Matcha Cream', 'Takeaway Cups & Lids', 1],
+    ['Matcha Cloud', 'Ceremonial Matcha Powder', 3],
+    ['Matcha Cloud', 'Sugar & Honey', 15],
+    ['Matcha Cloud', 'Fresh Cream', 30],
+    ['Matcha Cloud', 'Tender Coconut Water', 130],
+    ['Matcha Cloud', 'Ice Cubes', 100],
+    ['Matcha Cloud', 'Takeaway Cups & Lids', 1],
+    ['Peach Iced Teas', 'Tea Leaves Blend', 3],
+    ['Peach Iced Teas', 'Peach Syrup', 30],
+    ['Peach Iced Teas', 'Lemon Juice', 5],
+    ['Peach Iced Teas', 'Ice Cubes', 100],
+    ['Peach Iced Teas', 'Takeaway Cups & Lids', 1],
+    ['Lemon Iced Tea', 'Tea Leaves Blend', 3],
+    ['Lemon Iced Tea', 'Lemon Juice', 20],
+    ['Lemon Iced Tea', 'Sugar & Honey', 20],
+    ['Lemon Iced Tea', 'Ice Cubes', 100],
+    ['Lemon Iced Tea', 'Takeaway Cups & Lids', 1],
+    // Extra PDF drinks
+    ['Latte Hot', 'Espresso Coffee Powder', 16],
+    ['Latte Hot', 'Full Cream Milk', 150],
+    ['Latte Hot', 'Takeaway Cups & Lids', 1],
+    ['Iced Latte', 'Espresso Coffee Powder', 20],
+    ['Iced Latte', 'Full Cream Milk', 150],
+    ['Iced Latte', 'Ice Cubes', 100],
+    ['Iced Latte', 'Takeaway Cups & Lids', 1],
+    ['Salted Vanilla Latte', 'Espresso Coffee Powder', 20],
+    ['Salted Vanilla Latte', 'Vanilla Syrup', 20],
+    ['Salted Vanilla Latte', 'Full Cream Milk', 150],
+    ['Salted Vanilla Latte', 'Ice Cubes', 100],
+    ['Salted Vanilla Latte', 'Takeaway Cups & Lids', 1],
+    ['Salted Vanilla Mocha', 'Espresso Coffee Powder', 20],
+    ['Salted Vanilla Mocha', 'Chocolate Ganache', 20],
+    ['Salted Vanilla Mocha', 'Frappe Powder', 20],
+    ['Salted Vanilla Mocha', 'Vanilla Syrup', 30],
+    ['Salted Vanilla Mocha', 'Full Cream Milk', 130],
+    ['Salted Vanilla Mocha', 'Ice Cubes', 100],
+    ['Salted Vanilla Mocha', 'Takeaway Cups & Lids', 1],
+    ['Peanut Honeycomb Latte', 'Espresso Coffee Powder', 16],
+    ['Peanut Honeycomb Latte', 'Peanut Butter', 15],
+    ['Peanut Honeycomb Latte', 'Sugar & Honey', 10],
+    ['Peanut Honeycomb Latte', 'Full Cream Milk', 120],
+    ['Peanut Honeycomb Latte', 'Takeaway Cups & Lids', 1],
+    ['Iced Banana Date Latte', 'Espresso Coffee Powder', 20],
+    ['Iced Banana Date Latte', 'Full Cream Milk', 150],
+    ['Iced Banana Date Latte', 'Sugar & Honey', 15],
+    ['Iced Banana Date Latte', 'Ice Cubes', 100],
+    ['Iced Banana Date Latte', 'Takeaway Cups & Lids', 1],
+    ['Cold Brew', 'Cold Brew Concentrate', 130],
+    ['Cold Brew', 'Ice Cubes', 100],
+    ['Cold Brew', 'Takeaway Cups & Lids', 1],
+    ['Orange Cold Brew', 'Cold Brew Concentrate', 90],
+    ['Orange Cold Brew', 'Orange Juice', 60],
+    ['Orange Cold Brew', 'Ice Cubes', 100],
+    ['Orange Cold Brew', 'Takeaway Cups & Lids', 1],
+    ['Iced Choco Lava', 'Espresso Coffee Powder', 16],
+    ['Iced Choco Lava', 'Cocoa Powder', 20],
+    ['Iced Choco Lava', 'Condensed Milk', 15],
+    ['Iced Choco Lava', 'Full Cream Milk', 145],
+    ['Iced Choco Lava', 'Ice Cubes', 100],
+    ['Iced Choco Lava', 'Takeaway Cups & Lids', 1],
+    ['Lemon Tea', 'Tea Leaves Blend', 5],
+    ['Lemon Tea', 'Lemon Juice', 5],
+    ['Lemon Tea', 'Sugar & Honey', 5],
+    ['Lemon Tea', 'Takeaway Cups & Lids', 1],
+    ['Peach Summer Breeze', 'Espresso Coffee Powder', 20],
+    ['Peach Summer Breeze', 'Peach Syrup', 30],
+    ['Peach Summer Breeze', 'Ice Cubes', 100],
+    ['Peach Summer Breeze', 'Takeaway Cups & Lids', 1],
+  ];
+
   const versionRow = await db.get("SELECT value FROM settings WHERE key = 'menu_version'");
-  if (!versionRow || versionRow.value !== 'dnb_official_v5') {
+  if (!versionRow || versionRow.value !== 'dnb_official_v7') {
     const hasOldItems = (
       await db.get(
         "SELECT COUNT(*) AS cnt FROM menu_items WHERE name IN ('Dirty Matcha', 'Chocolate Brownie', 'Espresso (Solo)', 'Masala Chai')"
@@ -349,6 +550,17 @@ async function seedIfEmpty(db) {
         ['Double Chocolate Muffin', 'Indulgence', 145, 5, 1, 'BAKERY', '[]', '[]'],
         ['Blueberry Muffin', 'Indulgence', 135, 5, 1, 'BAKERY', '[]', '[]'],
         ['Blue-Pea', 'Infusions', 109, 5, 1, 'BEVERAGE', '[]', '[]'],
+        ['Latte Hot', 'd & b Classics', 129, 5, 1, 'BEVERAGE', '[]', '[]'],
+        ['Iced Latte', 'd & b Classics', 199, 5, 1, 'BEVERAGE', '[]', '[]'],
+        ['Salted Vanilla Latte', 'd & b Specials', 199, 5, 1, 'BEVERAGE', '[]', '[]'],
+        ['Salted Vanilla Mocha', 'd & b Specials', 199, 5, 1, 'BEVERAGE', '[]', '[]'],
+        ['Peanut Honeycomb Latte', 'd & b Specials', 209, 5, 1, 'BEVERAGE', '[{"name":"Hot","price":209},{"name":"Iced","price":209}]', '[]'],
+        ['Iced Banana Date Latte', 'd & b Specials', 209, 5, 1, 'BEVERAGE', '[]', '[]'],
+        ['Cold Brew', 'd & b Classics', 209, 5, 1, 'BEVERAGE', '[]', '[]'],
+        ['Orange Cold Brew', 'd & b Signature', 249, 5, 1, 'BEVERAGE', '[]', '[]'],
+        ['Iced Choco Lava', 'd & b Signature', 250, 5, 1, 'BEVERAGE', '[]', '[]'],
+        ['Lemon Tea', 'Clear Blend (w/o milk)', 75, 5, 1, 'BEVERAGE', '[]', '[]'],
+        ['Peach Summer Breeze', 'd & b Signature', 209, 5, 1, 'BEVERAGE', '[]', '[]'],
       ];
       for (const item of extraItems) {
         const exists = await db.get('SELECT id FROM menu_items WHERE LOWER(TRIM(name)) = LOWER(?)', [item[0]]);
@@ -366,6 +578,31 @@ async function seedIfEmpty(db) {
         'INSERT INTO ingredients (name, unit, current_stock, min_stock, cost_per_unit) VALUES (?, ?, ?, ?, ?) ON CONFLICT(name) DO NOTHING',
         ['Tissues', 'pcs', 200, 40, 1]
       );
+      for (const ingRow of EXTRA_PDF_INGREDIENTS) {
+        await db.run(
+          'INSERT INTO ingredients (name, unit, current_stock, min_stock, cost_per_unit) VALUES (?, ?, ?, ?, ?) ON CONFLICT(name) DO NOTHING',
+          ingRow
+        );
+      }
+
+      // Sync exact PDF recipes onto existing menu items
+      const pdfMenuNames = Array.from(new Set(PDF_RECIPE_LINKS.map(([mName]) => mName)));
+      for (const mName of pdfMenuNames) {
+        const m = await db.get('SELECT id FROM menu_items WHERE LOWER(TRIM(name)) = LOWER(?)', [mName]);
+        if (!m) continue;
+        await db.run('DELETE FROM recipes WHERE menu_item_id = ?', [m.id]);
+        for (const [rMenu, iName, qty] of PDF_RECIPE_LINKS) {
+          if (rMenu !== mName) continue;
+          const ing = await db.get('SELECT id FROM ingredients WHERE name = ?', [iName]);
+          if (ing) {
+            await db.run('INSERT INTO recipes (menu_item_id, ingredient_id, qty_used) VALUES (?, ?, ?)', [
+              m.id,
+              ing.id,
+              qty,
+            ]);
+          }
+        }
+      }
 
       // Link Blue-Pea to Herbal Infusion Blend & Takeaway Cups if not already linked
       const bluePea = await db.get("SELECT id FROM menu_items WHERE LOWER(TRIM(name)) = 'blue-pea'");
@@ -390,7 +627,7 @@ async function seedIfEmpty(db) {
     }
 
     await db.run(
-      "INSERT INTO settings (key, value) VALUES ('menu_version', 'dnb_official_v5') ON CONFLICT(key) DO UPDATE SET value = 'dnb_official_v5'"
+      "INSERT INTO settings (key, value) VALUES ('menu_version', 'dnb_official_v7') ON CONFLICT(key) DO UPDATE SET value = 'dnb_official_v7'"
     );
   }
 
@@ -538,6 +775,17 @@ async function seedIfEmpty(db) {
       ['Double Chocolate Muffin', 'Indulgence', 145, 5, 1, 'BAKERY', '[]', '[]'],
       ['Blueberry Muffin', 'Indulgence', 135, 5, 1, 'BAKERY', '[]', '[]'],
       ['Blue-Pea', 'Infusions', 109, 5, 1, 'BEVERAGE', '[]', '[]'],
+      ['Latte Hot', 'd & b Classics', 129, 5, 1, 'BEVERAGE', '[]', '[]'],
+      ['Iced Latte', 'd & b Classics', 199, 5, 1, 'BEVERAGE', '[]', '[]'],
+      ['Salted Vanilla Latte', 'd & b Specials', 199, 5, 1, 'BEVERAGE', '[]', '[]'],
+      ['Salted Vanilla Mocha', 'd & b Specials', 199, 5, 1, 'BEVERAGE', '[]', '[]'],
+      ['Peanut Honeycomb Latte', 'd & b Specials', 209, 5, 1, 'BEVERAGE', '[{"name":"Hot","price":209},{"name":"Iced","price":209}]', '[]'],
+      ['Iced Banana Date Latte', 'd & b Specials', 209, 5, 1, 'BEVERAGE', '[]', '[]'],
+      ['Cold Brew', 'd & b Classics', 209, 5, 1, 'BEVERAGE', '[]', '[]'],
+      ['Orange Cold Brew', 'd & b Signature', 249, 5, 1, 'BEVERAGE', '[]', '[]'],
+      ['Iced Choco Lava', 'd & b Signature', 250, 5, 1, 'BEVERAGE', '[]', '[]'],
+      ['Lemon Tea', 'Clear Blend (w/o milk)', 75, 5, 1, 'BEVERAGE', '[]', '[]'],
+      ['Peach Summer Breeze', 'd & b Signature', 209, 5, 1, 'BEVERAGE', '[]', '[]'],
     ];
 
     for (const item of seedItems) {
@@ -575,6 +823,7 @@ async function seedIfEmpty(db) {
       ['Sugar & Honey', 'g', 3000, 500, 0.08],
       ['Takeaway Cups & Lids', 'pcs', 250, 50, 6],
       ['Tissues', 'pcs', 200, 40, 1],
+      ...EXTRA_PDF_INGREDIENTS,
     ];
     for (const row of ingData) {
       await db.run(
@@ -584,98 +833,7 @@ async function seedIfEmpty(db) {
     }
 
     const links = [
-      ['Espresso', 'Espresso Coffee Powder', 9],
-      ['Espresso', 'Takeaway Cups & Lids', 1],
-      ['Doppio', 'Espresso Coffee Powder', 18],
-      ['Doppio', 'Takeaway Cups & Lids', 1],
-      ['Americano Hot/Iced', 'Espresso Coffee Powder', 18],
-      ['Americano Hot/Iced', 'Takeaway Cups & Lids', 1],
-      ['Flat White', 'Espresso Coffee Powder', 18],
-      ['Flat White', 'Full Cream Milk', 140],
-      ['Flat White', 'Takeaway Cups & Lids', 1],
-      ['Cappuccino', 'Espresso Coffee Powder', 18],
-      ['Cappuccino', 'Full Cream Milk', 150],
-      ['Cappuccino', 'Takeaway Cups & Lids', 1],
-      ['Cortado', 'Espresso Coffee Powder', 18],
-      ['Cortado', 'Full Cream Milk', 60],
-      ['Cortado', 'Takeaway Cups & Lids', 1],
-      ['Filter Coffee', 'Filter Coffee Powder', 15],
-      ['Filter Coffee', 'Full Cream Milk', 140],
-      ['Filter Coffee', 'Sugar & Honey', 10],
-      ['Filter Coffee', 'Takeaway Cups & Lids', 1],
-      ['Classic Cold Coffee', 'Espresso Coffee Powder', 18],
-      ['Classic Cold Coffee', 'Full Cream Milk', 200],
-      ['Classic Cold Coffee', 'Sugar & Honey', 15],
-      ['Classic Cold Coffee', 'Takeaway Cups & Lids', 1],
-
-      ['Espresso Tonic', 'Espresso Coffee Powder', 18],
-      ['Espresso Tonic', 'Tonic Water', 180],
-      ['Espresso Tonic', 'Takeaway Cups & Lids', 1],
-      ['Hazelnut Frappe', 'Espresso Coffee Powder', 18],
-      ['Hazelnut Frappe', 'Full Cream Milk', 180],
-      ['Hazelnut Frappe', 'Hazelnut Syrup', 25],
-      ['Hazelnut Frappe', 'Takeaway Cups & Lids', 1],
-      ['Irish Mocha Frappe', 'Espresso Coffee Powder', 18],
-      ['Irish Mocha Frappe', 'Full Cream Milk', 180],
-      ['Irish Mocha Frappe', 'Irish Cream Syrup', 20],
-      ['Irish Mocha Frappe', 'Cocoa Powder', 15],
-      ['Irish Mocha Frappe', 'Takeaway Cups & Lids', 1],
-      ['Coconut Cloud', 'Espresso Coffee Powder', 18],
-      ['Coconut Cloud', 'Tender Coconut Water', 180],
-      ['Coconut Cloud', 'Full Cream Milk', 40],
-      ['Coconut Cloud', 'Takeaway Cups & Lids', 1],
-      ['Crème Brulee', 'Espresso Coffee Powder', 18],
-      ['Crème Brulee', 'Full Cream Milk', 150],
-      ['Crème Brulee', 'Caramel Syrup', 20],
-      ['Crème Brulee', 'Sugar & Honey', 10],
-      ['Crème Brulee', 'Takeaway Cups & Lids', 1],
-      ['Hot Chocolate', 'Cocoa Powder', 25],
-      ['Hot Chocolate', 'Full Cream Milk', 200],
-      ['Hot Chocolate', 'Sugar & Honey', 10],
-      ['Hot Chocolate', 'Takeaway Cups & Lids', 1],
-
-      ['Honey Cinnamon Cappuccino', 'Espresso Coffee Powder', 18],
-      ['Honey Cinnamon Cappuccino', 'Full Cream Milk', 150],
-      ['Honey Cinnamon Cappuccino', 'Sugar & Honey', 15],
-      ['Honey Cinnamon Cappuccino', 'Takeaway Cups & Lids', 1],
-      ['Cafe Mocha', 'Espresso Coffee Powder', 18],
-      ['Cafe Mocha', 'Full Cream Milk', 150],
-      ['Cafe Mocha', 'Cocoa Powder', 20],
-      ['Cafe Mocha', 'Takeaway Cups & Lids', 1],
-      ['Choco Latte Hot / Iced', 'Espresso Coffee Powder', 18],
-      ['Choco Latte Hot / Iced', 'Full Cream Milk', 160],
-      ['Choco Latte Hot / Iced', 'Cocoa Powder', 20],
-      ['Choco Latte Hot / Iced', 'Takeaway Cups & Lids', 1],
-      ['Caramel Latte Hot / Iced', 'Espresso Coffee Powder', 18],
-      ['Caramel Latte Hot / Iced', 'Full Cream Milk', 160],
-      ['Caramel Latte Hot / Iced', 'Caramel Syrup', 20],
-      ['Caramel Latte Hot / Iced', 'Takeaway Cups & Lids', 1],
-      ['Vietnamese Iced', 'Espresso Coffee Powder', 18],
-      ['Vietnamese Iced', 'Condensed Milk', 40],
-      ['Vietnamese Iced', 'Takeaway Cups & Lids', 1],
-      ['Citrus Espresso Cooler', 'Espresso Coffee Powder', 18],
-      ['Citrus Espresso Cooler', 'Iced Tea & Citrus Mix', 120],
-      ['Citrus Espresso Cooler', 'Takeaway Cups & Lids', 1],
-      ['Greek Frappe', 'Espresso Coffee Powder', 18],
-      ['Greek Frappe', 'Full Cream Milk', 100],
-      ['Greek Frappe', 'Sugar & Honey', 15],
-      ['Greek Frappe', 'Takeaway Cups & Lids', 1],
-      ['Special Latte', 'Espresso Coffee Powder', 18],
-      ['Special Latte', 'Full Cream Milk', 140],
-      ['Special Latte', 'Condensed Milk', 30],
-      ['Special Latte', 'Takeaway Cups & Lids', 1],
-
-      ['Matcha Latte Hot / Iced', 'Ceremonial Matcha Powder', 3],
-      ['Matcha Latte Hot / Iced', 'Full Cream Milk', 180],
-      ['Matcha Latte Hot / Iced', 'Takeaway Cups & Lids', 1],
-      ['Matcha Cream', 'Ceremonial Matcha Powder', 3],
-      ['Matcha Cream', 'Full Cream Milk', 200],
-      ['Matcha Cream', 'Sugar & Honey', 10],
-      ['Matcha Cream', 'Takeaway Cups & Lids', 1],
-      ['Matcha Cloud', 'Ceremonial Matcha Powder', 4],
-      ['Matcha Cloud', 'Tender Coconut Water', 180],
-      ['Matcha Cloud', 'Full Cream Milk', 50],
-      ['Matcha Cloud', 'Takeaway Cups & Lids', 1],
+      ...PDF_RECIPE_LINKS,
 
       ['Immunity Booster', 'Herbal Infusion Blend', 5],
       ['Immunity Booster', 'Takeaway Cups & Lids', 1],
@@ -717,18 +875,12 @@ async function seedIfEmpty(db) {
       ['Lemon Grass', 'Tea Leaves Blend', 5],
       ['Lemon Grass', 'Takeaway Cups & Lids', 1],
 
-      ['Peach Iced Teas', 'Tea Leaves Blend', 4],
-      ['Peach Iced Teas', 'Iced Tea & Citrus Mix', 120],
-      ['Peach Iced Teas', 'Takeaway Cups & Lids', 1],
       ['Mojito Mint Iced Teas', 'Tea Leaves Blend', 4],
       ['Mojito Mint Iced Teas', 'Iced Tea & Citrus Mix', 120],
       ['Mojito Mint Iced Teas', 'Takeaway Cups & Lids', 1],
       ['Apple Cinnamon Iced Tea', 'Tea Leaves Blend', 4],
       ['Apple Cinnamon Iced Tea', 'Iced Tea & Citrus Mix', 120],
       ['Apple Cinnamon Iced Tea', 'Takeaway Cups & Lids', 1],
-      ['Lemon Iced Tea', 'Tea Leaves Blend', 4],
-      ['Lemon Iced Tea', 'Iced Tea & Citrus Mix', 120],
-      ['Lemon Iced Tea', 'Takeaway Cups & Lids', 1],
     ];
     for (const [mName, iName, qty] of links) {
       const m = await db.get('SELECT id FROM menu_items WHERE name = ?', [mName]);
