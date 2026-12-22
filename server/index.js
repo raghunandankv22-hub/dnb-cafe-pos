@@ -19,6 +19,29 @@ import {
 
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+function normalizeOptionListJson(input) {
+  let list = [];
+  if (Array.isArray(input)) {
+    list = input;
+  } else if (typeof input === 'string' && input.trim()) {
+    try {
+      const parsed = JSON.parse(input);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      return null;
+    }
+  } else {
+    return '[]';
+  }
+  const clean = list
+    .map((entry) => ({
+      name: String(entry?.name ?? '').trim(),
+      price: Number(entry?.price),
+    }))
+    .filter((entry) => entry.name && Number.isFinite(entry.price) && entry.price >= 0);
+  return JSON.stringify(clean);
+}
+
 export async function createApp(dbPath, { enableWs = true } = {}) {
   const db = await createDatabase(dbPath);
   const app = express();
@@ -237,7 +260,16 @@ export async function createApp(dbPath, { enableWs = true } = {}) {
       }
       const info = await db.run(
         'INSERT INTO menu_items (name, category, price, tax_rate, is_veg, is_available, station, variants_json, addons_json) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)',
-        [cleanName, category, Number(price), Number(tax_rate), is_veg ? 1 : 0, station, variants_json, addons_json]
+        [
+          cleanName,
+          category,
+          Number(price),
+          Number(tax_rate),
+          is_veg ? 1 : 0,
+          station,
+          normalizeOptionListJson(variants_json) ?? '[]',
+          normalizeOptionListJson(addons_json) ?? '[]',
+        ]
       );
       const created = await db.get('SELECT * FROM menu_items WHERE id = ?', [Number(info.lastInsertRowid)]);
       broadcast('MENU_UPDATED', created);
@@ -282,20 +314,23 @@ export async function createApp(dbPath, { enableWs = true } = {}) {
       const id = Number(req.params.id);
       const existing = await db.get('SELECT * FROM menu_items WHERE id = ?', [id]);
       if (!existing) return res.status(404).json({ error: 'Item not found' });
-      const { name, category, price, tax_rate } = req.body;
+      const { name, category, price, tax_rate, variants_json, addons_json } = req.body;
       const cleanName = name !== undefined ? String(name).trim() : existing.name;
       if (!cleanName) return res.status(400).json({ error: 'name is required' });
       const nextPrice = price !== undefined ? Number(price) : existing.price;
       if (!nextPrice || nextPrice <= 0) return res.status(400).json({ error: 'Valid price required' });
       const nextCat = category !== undefined ? String(category).trim() : existing.category;
       const nextTax = tax_rate !== undefined ? Number(tax_rate) : existing.tax_rate;
-      await db.run('UPDATE menu_items SET name = ?, category = ?, price = ?, tax_rate = ? WHERE id = ?', [
-        cleanName,
-        nextCat || existing.category,
-        nextPrice,
-        nextTax,
-        id,
-      ]);
+      const nextVariants =
+        variants_json !== undefined ? normalizeOptionListJson(variants_json) : existing.variants_json || '[]';
+      if (nextVariants === null) return res.status(400).json({ error: 'Invalid variants format' });
+      const nextAddons =
+        addons_json !== undefined ? normalizeOptionListJson(addons_json) : existing.addons_json || '[]';
+      if (nextAddons === null) return res.status(400).json({ error: 'Invalid add-ons format' });
+      await db.run(
+        'UPDATE menu_items SET name = ?, category = ?, price = ?, tax_rate = ?, variants_json = ?, addons_json = ? WHERE id = ?',
+        [cleanName, nextCat || existing.category, nextPrice, nextTax, nextVariants, nextAddons, id]
+      );
       const updated = await db.get('SELECT * FROM menu_items WHERE id = ?', [id]);
       broadcast('MENU_UPDATED', updated);
       res.json(updated);
