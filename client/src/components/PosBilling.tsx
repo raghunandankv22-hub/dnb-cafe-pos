@@ -19,6 +19,10 @@ import { QRCodeSVG } from 'qrcode.react';
 import type { AddonOption, CartItem, CatalogAddon, Ingredient, MenuItem, Order, PosSettings, VariantOption } from '../types';
 import { authFetch } from '../utils/api';
 
+const CAFE_UPI_ID = 'ombk.aahk586891b89j5d1e6w@mbk';
+const CAFE_MERCHANT_ID = 'MBKM349702';
+const CAFE_UPI_PARAMS = 'mbkmc=AAHK58689&mc=5812&pn=CAFE+DESIGN+AND+BREW+';
+
 interface Props {
   menu: MenuItem[];
   orders: Order[];
@@ -413,9 +417,13 @@ export function PosBilling({ menu, orders, settings, lowStock, addons, waConnect
     }
   }
 
-  const upiUri = `upi://pay?pa=${encodeURIComponent(settings.merchant_upi_id || 'designandbrew@okaxis')}&pn=${encodeURIComponent(
-    settings.merchant_name || 'design and brew'
-  )}&am=${totals.total.toFixed(2)}&cu=INR&tn=${encodeURIComponent('Counter Order')}`;
+  const activeUpiId = (settings.merchant_upi_id || CAFE_UPI_ID).trim();
+  const isCafeMbkUpi = activeUpiId === CAFE_UPI_ID;
+  const upiUri = isCafeMbkUpi
+    ? `upi://pay?pa=${activeUpiId}&${CAFE_UPI_PARAMS}&am=${totals.total.toFixed(2)}&cu=INR&tn=${encodeURIComponent('Counter Order')}`
+    : `upi://pay?pa=${encodeURIComponent(activeUpiId)}&pn=${encodeURIComponent(
+        settings.merchant_name || 'design and brew'
+      )}&am=${totals.total.toFixed(2)}&cu=INR&tn=${encodeURIComponent('Counter Order')}`;
 
   const recentBills = orders.filter((o) => o.status !== 'VOID').slice(0, 6);
 
@@ -951,10 +959,17 @@ export function PosBilling({ menu, orders, settings, lowStock, addons, waConnect
             <h3 className="text-base font-bold text-slate-900">Scan & Pay via UPI</h3>
             <div className="text-2xl font-black text-slate-900">₹{totals.total.toFixed(2)}</div>
             <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl inline-block mx-auto">
-              <QRCodeSVG value={upiUri} size={180} />
+              <QRCodeSVG value={upiUri} size={200} />
             </div>
-            <div className="text-xs text-slate-500 font-mono">
-              {settings.merchant_upi_id || 'designandbrew@okaxis'}
+            <div className="space-y-0.5">
+              <div className="text-xs text-slate-600 font-mono break-all">
+                {activeUpiId}
+              </div>
+              {isCafeMbkUpi && (
+                <div className="text-[11px] text-slate-400 font-medium">
+                  Merchant ID: {CAFE_MERCHANT_ID} · CAFE DESIGN AND BREW
+                </div>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button
