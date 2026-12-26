@@ -133,6 +133,10 @@ export async function createDatabase(
   try {
     const ver = await db.get("SELECT value FROM settings WHERE key = 'menu_version'");
     if (ver?.value === 'dnb_official_v7') {
+      await db.run(
+        "UPDATE settings SET value = ? WHERE key = 'merchant_upi_id' AND value = 'designandbrew@okaxis'",
+        ['ombk.aahk586891b89j5d1e6w@mbk']
+      );
       return db;
     }
   } catch {
@@ -674,7 +678,7 @@ async function seedIfEmpty(db) {
   }
 
   const settingsDefaults = [
-    ['merchant_upi_id', 'designandbrew@okaxis'],
+    ['merchant_upi_id', 'ombk.aahk586891b89j5d1e6w@mbk'],
     ['merchant_name', 'design and brew (d&b) | Specialty Coffee'],
     ['merchant_address', '332, near Bank Of Baroda, 1st Stage, Binnamangala, Indiranagar, Bengaluru 560038'],
     ['merchant_phone', '090710 50500'],
@@ -696,6 +700,10 @@ async function seedIfEmpty(db) {
   for (const [k, v] of settingsDefaults) {
     await db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [k, v]);
   }
+  await db.run(
+    "UPDATE settings SET value = ? WHERE key = 'merchant_upi_id' AND value = 'designandbrew@okaxis'",
+    ['ombk.aahk586891b89j5d1e6w@mbk']
+  );
 
   const staffCount = Number((await db.get('SELECT COUNT(*) AS cnt FROM staff_users')).cnt);
   if (staffCount === 0) {
