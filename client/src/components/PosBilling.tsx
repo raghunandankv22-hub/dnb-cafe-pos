@@ -53,6 +53,9 @@ function buildWhatsAppReceiptText(order: Order, settings: PosSettings, loyaltyLi
     .map((i) => `- ${i.qty} x ${i.name} — ₹${(i.unit_price * i.qty).toFixed(2)}`)
     .join('\n');
 
+  const roundOff =
+    Math.round((order.total - (order.subtotal - order.discount + order.cgst + order.sgst)) * 100) / 100;
+
   const lines = [
     `*${cafeName}*`,
     `--------------------`,
@@ -66,6 +69,7 @@ function buildWhatsAppReceiptText(order: Order, settings: PosSettings, loyaltyLi
     ...(order.discount > 0 ? [`Discount: -₹${order.discount.toFixed(2)}`] : []),
     `CGST (2.5%): ₹${order.cgst.toFixed(2)}`,
     `SGST (2.5%): ₹${order.sgst.toFixed(2)}`,
+    ...(roundOff !== 0 ? [`Round off: ${roundOff > 0 ? '+' : '-'}₹${Math.abs(roundOff).toFixed(2)}`] : []),
     `*Grand Total: ₹${order.total.toFixed(2)}*`,
     `Paid via: ${order.payment_mode || 'UPI'} (${order.payment_status})`,
     ...(loyaltyLine ? [`--------------------`, loyaltyLine] : []),
@@ -160,8 +164,10 @@ export function PosBilling({ menu, orders, settings, lowStock, addons, waConnect
     }
     const cgst = Math.round((tax / 2) * 100) / 100;
     const sgst = Math.round((tax / 2) * 100) / 100;
-    const total = Math.round((subtotal - safeDisc + cgst + sgst) * 100) / 100;
-    return { subtotal, discount: safeDisc, cgst, sgst, total };
+    const rawTotal = Math.round((subtotal - safeDisc + cgst + sgst) * 100) / 100;
+    const total = Math.round(rawTotal + Number.EPSILON);
+    const roundOff = Math.round((total - rawTotal) * 100) / 100;
+    return { subtotal, discount: safeDisc, cgst, sgst, roundOff, total };
   }, [cart, discount]);
 
   useEffect(() => {
@@ -717,6 +723,14 @@ export function PosBilling({ menu, orders, settings, lowStock, addons, waConnect
               <span>CGST (2.5%) + SGST (2.5%)</span>
               <span>₹{(totals.cgst + totals.sgst).toFixed(2)}</span>
             </div>
+            {totals.roundOff !== 0 && (
+              <div className="flex justify-between text-slate-500 text-[11px]">
+                <span>Round off</span>
+                <span>
+                  {totals.roundOff > 0 ? '+' : '-'}₹{Math.abs(totals.roundOff).toFixed(2)}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between text-base font-black text-slate-900 border-t border-slate-200 pt-1.5 mt-1">
               <span>Grand Total</span>
               <span>₹{totals.total.toFixed(2)}</span>
