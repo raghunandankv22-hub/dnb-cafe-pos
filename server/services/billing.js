@@ -19,9 +19,11 @@ export function calculateTotals(items, discount = 0) {
   const subtotal = round2(rawSubtotal);
   const cgst = round2(totalTax / 2);
   const sgst = round2(totalTax / 2);
-  const total = round2(rawSubtotal - safeDiscount + cgst + sgst);
+  const rawTotal = round2(rawSubtotal - safeDiscount + cgst + sgst);
+  const total = Math.round(rawTotal + Number.EPSILON);
+  const round_off = round2(total - rawTotal);
 
-  return { subtotal, discount: round2(safeDiscount), cgst, sgst, total };
+  return { subtotal, discount: round2(safeDiscount), cgst, sgst, round_off, total };
 }
 
 function round2(n) {

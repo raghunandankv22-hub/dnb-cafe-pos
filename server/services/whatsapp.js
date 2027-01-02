@@ -163,6 +163,10 @@ export async function buildReceiptTextFromDb(db, orderId) {
     .map((i) => `- ${i.qty} x ${i.name} — ₹${(i.unit_price * i.qty).toFixed(2)}`)
     .join('\n');
 
+  const roundOff =
+    Math.round((Number(order.total) - (Number(order.subtotal) - Number(order.discount) + Number(order.cgst) + Number(order.sgst))) * 100) /
+    100;
+
   const lines = [
     `*${cafeName}*`,
     `--------------------`,
@@ -175,6 +179,7 @@ export async function buildReceiptTextFromDb(db, orderId) {
     ...(order.discount > 0 ? [`Discount: -₹${order.discount.toFixed(2)}`] : []),
     `CGST (2.5%): ₹${order.cgst.toFixed(2)}`,
     `SGST (2.5%): ₹${order.sgst.toFixed(2)}`,
+    ...(roundOff !== 0 ? [`Round off: ${roundOff > 0 ? '+' : '-'}₹${Math.abs(roundOff).toFixed(2)}`] : []),
     `*Grand Total: ₹${order.total.toFixed(2)}*`,
     `Paid via: ${order.payment_mode || 'UPI'} (${order.payment_status})`,
     `--------------------`,
